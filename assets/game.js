@@ -6,8 +6,10 @@ const art = {}, W = 960, H = 640;
 let scene = 'room', t = 0, last = 0, muted = false, audio;
 let girl, destination, walkAction, facing, ball, shelf, leo, phase, level, camera, catcher, direction, effect;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+let walkTravel = 0, runTravel = 0, carryTravel = 0, carryFace = 1;
 const platforms = [235, 505, 740, 470, 210, 435, 700, 450];
 function resetRoom() {
+  walkTravel = 0;
   scene = 'room'; girl = {x:440,y:529}; destination = {...girl}; walkAction = null; facing = 1;
   home.hidden = true; title.textContent = 'Валерия и котик Лео';
   hint.textContent = 'Коснись пола, книжной полки или корзинки';
@@ -47,7 +49,7 @@ function purr(){
   const src=audio.createBufferSource();src.buffer=buf;src.connect(audio.destination);src.start();
 }
 function enter(next) {
-  scene=next;home.hidden=false;
+  scene=next;home.hidden=false;runTravel=0;carryTravel=0;carryFace=1;
   if(next==='shelf'){
     title.textContent='Книжные полки · 0';hint.textContent='Коснись следующей полки — Лео прыгнет туда';
     level=0;camera=0;catcher=480;direction=1;phase='ready';shelf=platforms[0];leo={x:shelf,y:405,face:1};
@@ -67,7 +69,7 @@ function input(x,y){
     destination=books?{x:612,y:492}:yarn?{x:156,y:550}:{x:clamp(x,55,905),y:clamp(y,443,595)};
     if(destination.x!==girl.x)facing=Math.sign(destination.x-girl.x);
   }else if(scene==='shelf' && phase==='ready'){
-    phase='jump';leo.start=leo.x;leo.end=clamp(x,32,928);leo.face=Math.sign(leo.end-leo.x)||1;
+    phase='crouch';leo.start=leo.x;leo.end=clamp(x,32,928);leo.face=Math.sign(leo.end-leo.x)||1;
     leo.age=0;leo.base=shelfY(level);tone(360,.12);
   }else if(scene==='yarn'){
     ball.goalX=clamp(x,80,885);ball.goalY=clamp(y,460,555);phase='chase';effect=0;
@@ -84,19 +86,27 @@ function move(p,x,y,speed,dt) {
 function update(dt){
   t+=dt;
   if(scene==='room'){
-    if(move(girl,destination.x,destination.y,250,dt) && walkAction) enter(walkAction);
+    const oldX=girl.x, oldY=girl.y;
+    const arrived=move(girl,destination.x,destination.y,250,dt);
+    walkTravel+=Math.hypot(girl.x-oldX,girl.y-oldY);
+    if(arrived && walkAction) enter(walkAction);
     return;
   }
   if(scene==='yarn'){
     if(phase==='chase'){
       const atGoal=move(ball,ball.goalX,ball.goalY,480,dt);if(!atGoal)ball.roll+=dt*8;
       const dx=ball.x-leo.x;if(Math.abs(dx)>8)leo.face=Math.sign(dx);
-      if(move(leo,ball.x,ball.y,260,dt) && atGoal){phase='rest';effect=1.5;purr();}
+      const oldX=leo.x, oldY=leo.y;
+      const caught=move(leo,ball.x,ball.y,260,dt);
+      runTravel+=Math.hypot(leo.x-oldX,leo.y-oldY);
+      if(caught && atGoal){phase='rest';effect=1.5;purr();}
     }else effect=Math.max(0,effect-dt);
     return;
   }
   if(phase==='fall'){
-    catcher+=(leo.x-catcher)*Math.min(1,dt*12);
+    const step=(leo.x-catcher)*Math.min(1,dt*12);
+    if(Math.abs(step)>.25) carryFace=Math.sign(step);
+    carryTravel+=Math.abs(step);catcher+=step;
     leo.v+=850*dt;leo.y+=leo.v*dt;
     if(leo.y>=511){catcher=leo.x;phase='hug';effect=0;purr();hint.textContent='Мур-мур…';}
     return;
@@ -106,9 +116,15 @@ function update(dt){
     if(effect>2.5) enter('shelf');
     return;
   }
-  catcher+=direction*160*dt;
+  carryFace=direction;carryTravel+=160*dt;catcher+=direction*160*dt;
   if(catcher>885 || catcher<75){catcher=clamp(catcher,75,885);direction*=-1;}
+  if(phase==='crouch'){
+    leo.age+=dt;
+    if(leo.age>=.13){phase='jump';leo.age=0;}
+    return;
+  }
   if(phase==='scroll'){
+    leo.age+=dt;
     camera=Math.min(level*113,camera+300*dt);leo.y=shelfY(level);
     if(camera===level*113)phase='ready';
   }
@@ -120,7 +136,7 @@ function update(dt){
     leo.y=leo.base-113*u-122*4*u*(1-u);
     if(u===1){
       if(Math.abs(leo.x-shelfX(level+1))<=106){
-        level++;phase='scroll';title.textContent='Книжные полки · '+level;tone(460+level%8*40,.16);
+        level++;phase='scroll';leo.age=0;title.textContent='Книжные полки · '+level;tone(460+level%8*40,.16);
       }else{phase='fall';leo.v=160;hint.textContent='Лера, лови!';}
     }
   }
@@ -129,6 +145,19 @@ function sprite(id,x,feet,height,face=1,angle=0){
   const im=art[id],width=height*im.width/im.height;
   ctx.save();ctx.translate(x,feet);ctx.rotate(angle);ctx.scale(face,1);
   ctx.drawImage(im,-width/2,-height,width,height);ctx.restore();
+}
+// Cells share a scale and a ground anchor so feet meet the same floor line.
+const sheets = {
+  walk: {name:'walk-cycle', cols:4, rows:2},
+  carry: {name:'carry-cycle', cols:4, rows:1},
+  cat: {name:'leo-motion', cols:3, rows:3}
+};
+function pose(sheet, index, x, feet, height, face=1) {
+  const {name,cols,rows}=sheets[sheet], im=art[name];
+  const sw=im.width/cols, sh=im.height/rows, width=height*sw/sh;
+  ctx.save();ctx.translate(x,feet);ctx.scale(face,1);
+  ctx.drawImage(im,(index%cols)*sw,Math.floor(index/cols)*sh,sw,sh,-width/2,-height,width,height);
+  ctx.restore();
 }
 function shadow(x,y,w){
   ctx.fillStyle='rgba(68,38,28,.17)';ctx.beginPath();ctx.ellipse(x,y,w,7,0,0,Math.PI*2);ctx.fill();
@@ -151,17 +180,20 @@ function roomDraw(){
   ctx.drawImage(art.room,0,0,W,H);
   if(scene==='room'){
     marker(807,167,'↑');marker(69,503,'✦');
-    shadow(661,486,36);sprite('sit',661,486,101,-1);
-    const walking=Math.hypot(destination.x-girl.x,destination.y-girl.y)>2;
-    const step=walking?Math.sin(t*15):0;
-    shadow(girl.x,girl.y,42);sprite('walk',girl.x,girl.y-Math.abs(step)*5,208+(girl.y-490)*.25,facing,step*.025);
+    shadow(661,486,36);sprite('sit',661,486,101+Math.sin(t*2.4)*.8,-1);
+    const walking=Math.hypot(destination.x-girl.x,destination.y-girl.y)>.1;
+    const height=208+(girl.y-490)*.25;
+    shadow(girl.x,girl.y,42);
+    if(walking) pose('walk',Math.floor(walkTravel/18)%8,girl.x,girl.y,height,facing);
+    else pose('carry',3,girl.x,girl.y,height+Math.sin(t*2)*.8,facing);
   }else{
-    sprite('walk',125,488,186);
+    pose('carry',3,125,488,186+Math.sin(t*2)*.7);
     ctx.save();ctx.translate(ball.x,ball.y-15);ctx.rotate(ball.roll);
     ctx.beginPath();ctx.arc(0,0,20,0,Math.PI*2);ctx.fillStyle='#b56591';ctx.fill();
     ctx.save();ctx.clip();ctx.strokeStyle='#efbbd1';ctx.lineWidth=2;
     for(let i=-30;i<=25;i+=6){ctx.beginPath();ctx.ellipse(i,-2,18,34,.5,0,Math.PI*2);ctx.stroke();}ctx.restore();ctx.restore();
-    sprite(phase==='chase'?'jump':'sit',leo.x,leo.y+(phase==='chase'?Math.sin(t*18)*5:0),phase==='chase'?72:112,leo.face);
+    if(phase==='chase') pose('cat',Math.floor(runTravel/18)%6,leo.x,leo.y,123,leo.face);
+    else sprite('sit',leo.x,leo.y,112+Math.sin(t*2.3)*.8,leo.face);
     if(effect>0)hearts(leo.x,leo.y-95,1.5-effect);
   }
 }
@@ -178,10 +210,20 @@ function shelfDraw(){
     if(n===level+1 && phase==='ready')marker(x,y-39,'↓');
   }
   ctx.drawImage(art.room,0,785,1536,239,0,529,960,111);
-  shadow(catcher,601,42);sprite(phase==='hug'?'hug':'pillow',catcher,601,185);
-  if(phase==='hug'){hearts(catcher,491,effect);return;}
-  const flying=phase==='jump'||phase==='fall';
-  sprite(flying?'jump':'sit',leo.x,leo.y,flying?55:76,leo.face);
+  shadow(catcher,601,42);
+  if(phase==='hug'){
+    const settle=1-Math.min(1,effect/.35);
+    sprite('hug',catcher,601,185-5*settle+Math.sin(effect*3)*.8,1,Math.sin(effect*4)*.013);
+    hearts(catcher,491,effect);return;
+  }
+  const carrySteps=[0,1,2,1];
+  pose('carry',carrySteps[Math.floor(carryTravel/19)%4],catcher,601,185,carryFace);
+  if(phase==='jump'){
+    const index=leo.age<.18?7:leo.age<.42?2:8;
+    pose('cat',index,leo.x,leo.y,88,leo.face);
+  }else if(phase==='fall') pose('cat',8,leo.x,leo.y,88,leo.face);
+  else if(phase==='crouch' || (phase==='scroll' && leo.age<.16)) pose('cat',6,leo.x,leo.y,88,leo.face);
+  else sprite('sit',leo.x,leo.y,76+Math.sin(t*2.4)*.6,leo.face);
 }
 function frame(ms){
   const dt=last?Math.min((ms-last)/1000,.045):0;last=ms;
@@ -189,7 +231,7 @@ function frame(ms){
   if(scene==='shelf')shelfDraw();else roomDraw();
   requestAnimationFrame(frame);
 }
-Promise.all(['room','paper','wood','books','walk','pillow','hug','sit','jump'].map(name=>new Promise((resolve,reject)=>{
+Promise.all(['room','paper','wood','books','hug','sit','walk-cycle','carry-cycle','leo-motion'].map(name=>new Promise((resolve,reject)=>{
   const im=new Image();im.onload=()=>{art[name]=im;resolve();};im.onerror=reject;im.src='art/'+name+'.webp';
 }))).then(()=>{resetRoom();requestAnimationFrame(frame);}).catch(()=>{hint.textContent='Не удалось открыть картинки. Открой игру заново.';});
 document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden)window.quiet();});
