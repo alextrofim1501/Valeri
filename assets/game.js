@@ -180,7 +180,7 @@ function roomDraw(){
   ctx.drawImage(art.room,0,0,W,H);
   if(scene==='room'){
     marker(807,167,'↑');marker(69,503,'✦');
-    shadow(661,486,36);sprite('sit',661,486,101+Math.sin(t*2.4)*.8,-1);
+    shadow(661,486,36);sprite('sit',661,486,92+Math.sin(t*2.4)*.8,-1);
     const walking=Math.hypot(destination.x-girl.x,destination.y-girl.y)>.1;
     const height=208+(girl.y-490)*.25;
     shadow(girl.x,girl.y,42);
@@ -192,8 +192,8 @@ function roomDraw(){
     ctx.beginPath();ctx.arc(0,0,20,0,Math.PI*2);ctx.fillStyle='#b56591';ctx.fill();
     ctx.save();ctx.clip();ctx.strokeStyle='#efbbd1';ctx.lineWidth=2;
     for(let i=-30;i<=25;i+=6){ctx.beginPath();ctx.ellipse(i,-2,18,34,.5,0,Math.PI*2);ctx.stroke();}ctx.restore();ctx.restore();
-    if(phase==='chase') pose('cat',Math.floor(runTravel/18)%6,leo.x,leo.y,123,leo.face);
-    else sprite('sit',leo.x,leo.y,112+Math.sin(t*2.3)*.8,leo.face);
+    if(phase==='chase') pose('cat',Math.floor(runTravel/18)%6,leo.x,leo.y,112,leo.face);
+    else sprite('sit',leo.x,leo.y,102+Math.sin(t*2.3)*.8,leo.face);
     if(effect>0)hearts(leo.x,leo.y-95,1.5-effect);
   }
 }
@@ -220,10 +220,10 @@ function shelfDraw(){
   pose('carry',carrySteps[Math.floor(carryTravel/19)%4],catcher,601,185,carryFace);
   if(phase==='jump'){
     const index=leo.age<.18?7:leo.age<.42?2:8;
-    pose('cat',index,leo.x,leo.y,88,leo.face);
-  }else if(phase==='fall') pose('cat',8,leo.x,leo.y,88,leo.face);
-  else if(phase==='crouch' || (phase==='scroll' && leo.age<.16)) pose('cat',6,leo.x,leo.y,88,leo.face);
-  else sprite('sit',leo.x,leo.y,76+Math.sin(t*2.4)*.6,leo.face);
+    pose('cat',index,leo.x,leo.y,80,leo.face);
+  }else if(phase==='fall') pose('cat',8,leo.x,leo.y,80,leo.face);
+  else if(phase==='crouch' || (phase==='scroll' && leo.age<.16)) pose('cat',6,leo.x,leo.y,80,leo.face);
+  else sprite('sit',leo.x,leo.y,69+Math.sin(t*2.4)*.6,leo.face);
 }
 function frame(ms){
   const dt=last?Math.min((ms-last)/1000,.045):0;last=ms;
