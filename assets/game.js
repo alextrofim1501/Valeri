@@ -9,10 +9,14 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 let walkTravel = 0, runTravel = 0, carryTravel = 0, carryFace = 1;
 // Center, width and cumulative height above the first shelf.
 const platforms = [
-  [235,216,0], [491,198,96], [747,178,214], [509,210,318], [225,186,443],
-  [459,204,541], [726,172,657], [476,196,765], [232,210,886]
+  [225,235,0], [475,178,90], [746,212,207], [551,148,310], [275,226,447],
+  [463,164,533], [738,188,655], [500,241,754], [205,158,882], [417,206,973],
+  [712,175,1108], [511,223,1214], [266,149,1307], [457,197,1431], [755,231,1529],
+  [528,156,1661], [216,208,1751], [413,181,1869], [689,162,1971], [480,225,2098]
 ];
-const floorLine=485, pillowY=498;
+const firstShelfY=359, floorLine=431;
+// Top centre of the raised pillow relative to the sprite's feet and torso anchor.
+const pillowY=444, pillowOffset=50;
 let highWater, musicStep, beatLeft;
 const phrase=[72,76,79,0,77,76,74,71,72,0,67,69,71,74,72,0];
 function pace(){return 1+.34*highWater/goal;}
@@ -35,7 +39,8 @@ function music(dt){
   musicStep++;beatLeft+=duration;
 }
 const finalPic=document.querySelector('#finalPic'), choices=document.querySelector('#choices');
-const goal=8;
+const goal=platforms.length-1;
+const liftDuration=.48, prizeDuration=1.8;
 let remaining, started, elapsedEnding, foundMouse;
 function clearEnding(){
   choices.hidden=true;finalPic.hidden=true;
@@ -92,15 +97,15 @@ function purr(){
 function enter(next) {
   clearEnding();scene=next;home.hidden=false;runTravel=0;carryTravel=0;carryFace=1;
   if(next==='shelf'){
-    highWater=0;beatLeft=0;musicStep=0;remaining=60;started=false;foundMouse=false;hint.textContent='На восьмой полке мышка! Коснись следующей полки';
-    level=0;camera=0;catcher=480;direction=1;phase='ready';shelf=shelfX(0);leo={x:shelf,y:405,face:1};
+    highWater=0;beatLeft=0;musicStep=0;remaining=60;started=false;foundMouse=false;hint.textContent='Мышка на 20-й полке! Коснись следующей полки';
+    level=0;camera=0;catcher=480;direction=1;phase='ready';shelf=shelfX(0);leo={x:shelf,y:firstShelfY,face:1};
   }else{
     title.textContent='Клубок для Лео';hint.textContent='Коснись ковра, чтобы покатить клубок';
     ball={x:275,y:520,goalX:275,goalY:520,roll:0};leo={x:590,y:515,face:-1};phase='rest';effect=0;
   }
 }
 function shelfX(n){return platforms[n][0];}
-function shelfY(n){return 405-platforms[n][2]+camera;}
+function shelfY(n){return firstShelfY-platforms[n][2]+camera;}
 function input(x,y){
   wake();
   if(scene==='room'){
@@ -157,13 +162,14 @@ function trackCatcher(target,dt){
   const step=(target-catcher)*Math.min(1,dt*10);
   carryTravel+=Math.abs(step);catcher+=step;
 }
-function pillowX(){return catcher+carryFace*24;}
+function pillowX(){return catcher+carryFace*pillowOffset;}
 function startFall(){
   phase='fall';leo.v=110;hint.textContent='Лера, лови!';
 }
 function updateShelves(dt,elapsed){
   if(phase==='ending'){elapsedEnding+=elapsed;return;}
   music(dt);
+  if(phase==='landed'){finishRound(true);return;}
   if(phase==='retrieve'){
     // Walk to the toy so that it enters Leo's mouth at its actual shelf position.
     const target=shelfX(goal)+42;
@@ -175,7 +181,7 @@ function updateShelves(dt,elapsed){
   }
   if(phase==='prize'){
     effect+=dt;
-    if(effect>=.55){
+    if(effect>=prizeDuration){
       phase='return';leo.start=leo.x;leo.base=leo.y;leo.end=pillowX();
       leo.face=Math.sign(leo.end-leo.start)||1;effect=0;jumpSound();
     }
@@ -185,11 +191,11 @@ function updateShelves(dt,elapsed){
     effect=Math.min(1,effect+dt/.98);
     leo.x=leo.start+(leo.end-leo.start)*effect;
     leo.y=leo.base+(pillowY-leo.base)*effect-105*Math.sin(Math.PI*effect);
-    if(effect===1)finishRound(true);
+    if(effect===1)phase='landed';
     return;
   }
   if(started)remaining=Math.max(0,remaining-elapsed);
-  title.textContent='Полки '+level+' / '+goal+'   ·   '+Math.ceil(remaining)+' с';
+  title.textContent='Полка '+(level+1)+' / '+platforms.length+'   ·   '+Math.ceil(remaining)+' с';
   if(remaining===0 && !['jump','crouch','fall'].includes(phase)){finishRound(false);return;}
   if(phase==='hug'){
     effect+=dt;hint.textContent='Коснись подушки — и снова вверх!';return;
@@ -202,9 +208,9 @@ function updateShelves(dt,elapsed){
     return;
   }
   if(phase==='fall'){
-    trackCatcher(leo.x-carryFace*24,dt);leo.v+=850*dt;leo.y+=leo.v*dt;
+    trackCatcher(leo.x-carryFace*pillowOffset,dt);leo.v+=850*dt;leo.y+=leo.v*dt;
     if(leo.y>=pillowY){
-      catcher=leo.x-carryFace*24;leo.y=pillowY;phase='hug';effect=0;purr();
+      catcher=leo.x-carryFace*pillowOffset;leo.y=pillowY;phase='hug';effect=0;purr();
     }
     return;
   }
@@ -226,13 +232,13 @@ function updateShelves(dt,elapsed){
     const u=Math.min(1,(leo.age+=dt)/.72);
     const rise=platforms[leo.target][2]-leo.base;
     leo.x=leo.start+(leo.end-leo.start)*u;
-    leo.y=405+camera-leo.base-rise*u-(rise?105:68)*4*u*(1-u);
+    leo.y=firstShelfY+camera-leo.base-rise*u-(rise?105:68)*4*u*(1-u);
     if(u<1)return;
     const dest=leo.target;
     if(shelfY(dest)>=floorLine || Math.abs(leo.x-shelfX(dest))>platforms[dest][1]/2){startFall();return;}
     level=dest;highWater=Math.max(highWater,level);
     phase=level===goal?'retrieve':'ready';
-    if(level===goal)hint.textContent='Лео нашёл мышку!';
+    if(level===goal){title.textContent='Полка '+platforms.length+' / '+platforms.length;hint.textContent='Лео нашёл мышку!';}
   }
 }
 function sprite(id,x,feet,height,face=1,angle=0){
@@ -242,8 +248,7 @@ function sprite(id,x,feet,height,face=1,angle=0){
 }
 // Cells share a scale and a ground anchor so feet meet the same floor line.
 const sheets = {
-  walk: {name:'walk-cycle', cols:4, rows:2},
-  carry: {name:'carry-cycle', cols:4, rows:1},
+  lera: {name:'lera', cols:4, rows:1},
   catcher: {name:'catcher',cols:3,rows:1},
   cat: {name:'leo-motion', cols:3, rows:3}
 };
@@ -279,10 +284,10 @@ function roomDraw(){
     const walking=Math.hypot(destination.x-girl.x,destination.y-girl.y)>.1;
     const height=208+(girl.y-490)*.25;
     shadow(girl.x,girl.y,42);
-    if(walking) pose('walk',Math.floor(walkTravel/18)%8,girl.x,girl.y,height,facing);
-    else pose('carry',3,girl.x,girl.y,height+Math.sin(t*2)*.8,facing);
+    if(walking) pose('lera',[0,1,2,1][Math.floor(walkTravel/18)%4],girl.x,girl.y,height,facing);
+    else pose('lera',1,girl.x,girl.y,height+Math.sin(t*2)*.8,facing);
   }else{
-    pose('carry',3,125,488,186+Math.sin(t*2)*.7);
+    pose('lera',1,125,488,186+Math.sin(t*2)*.7);
     ctx.save();ctx.translate(ball.x,ball.y-15);ctx.rotate(ball.roll);
     ctx.beginPath();ctx.arc(0,0,20,0,Math.PI*2);ctx.fillStyle='#b56591';ctx.fill();
     ctx.save();ctx.clip();ctx.strokeStyle='#efbbd1';ctx.lineWidth=2;
@@ -307,7 +312,7 @@ function shelfDraw(){
     ctx.fillStyle='#925c3c35';ctx.fillRect(left,y+9,width,16);
     ctx.drawImage(art.wood,left,y,width,18);
     ctx.drawImage(art.books,left+9,y-35,45,35);
-    if(n===goal && !['prize','return'].includes(phase))sprite('mouse',x+61,y,24);
+    if(n===goal && !['prize','return','landed'].includes(phase))sprite('mouse',x+61,y,24);
     if(n===level+1 && phase==='ready')marker(x,y-39,'↓');
   }
   ctx.drawImage(art.room,0,785,1536,239,0,529,960,111);
@@ -319,14 +324,19 @@ function shelfDraw(){
   }
   const carrySteps=[0,1,2,1];
   pose('catcher',carrySteps[Math.floor(carryTravel/19)%4],catcher,601,185,carryFace);
-  if(phase==='return'){
+  if(phase==='return'||phase==='landed'){
     pose('cat',8,leo.x,leo.y,80,leo.face);
     sprite('mouse',leo.x+leo.face*44,leo.y-15,18,leo.face);
     return;
   }
   if(phase==='retrieve'){pose('cat',Math.floor(t*12)%6,leo.x,leo.y,80,leo.face);return;}
   if(phase==='prize'){
-    sprite('sit',leo.x,leo.y,69,leo.face);sprite('mouse',leo.x+leo.face*21,leo.y-43,18,leo.face);return;
+    const u=Math.min(1,effect/liftDuration);
+    const ease=u*u*(3-2*u);
+    const height=46+23*ease+.7*Math.sin(Math.PI*2*effect)*ease;
+    sprite('sit',leo.x,leo.y,height,leo.face);
+    sprite('mouse',leo.x+19+2*ease,leo.y-(height-26)*ease,24-6*ease,leo.face);
+    return;
   }
   if(phase==='jump'){
     const index=leo.age<.18?7:leo.age<.42?2:8;
@@ -342,7 +352,7 @@ function frame(ms){
   if(scene==='shelf')shelfDraw();else roomDraw();
   requestAnimationFrame(frame);
 }
-Promise.all(['room','paper','wood','books','hug','sit','walk-cycle','carry-cycle','leo-motion','catcher','mouse','finale'].map(name=>new Promise((resolve,reject)=>{
+Promise.all(['room','paper','wood','books','hug','sit','lera','leo-motion','catcher','mouse','finale'].map(name=>new Promise((resolve,reject)=>{
   const im=new Image();im.onload=()=>{art[name]=im;resolve();};im.onerror=reject;im.src='art/'+name+'.webp';
 }))).then(()=>{finalPic.src=art.finale.src;resetRoom();requestAnimationFrame(frame);}).catch(()=>{hint.textContent='Не удалось открыть картинки. Открой игру заново.';});
 document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden)window.quiet();});
