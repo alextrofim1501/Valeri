@@ -1,6 +1,3 @@
-
-    
-  
 name: Собрать APK
 on: [push, workflow_dispatch]
 permissions:
@@ -25,4 +22,3 @@ jobs:
           name: Valeria-Leo-APK
           path: out/Valeria-Leo.apk
           if-no-files-found: error
-
