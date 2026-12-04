@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ru.valeria.leo" android:versionCode="6" android:versionName="1.5">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ru.valeria.leo" android:versionCode="7" android:versionName="1.6">
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35"/>
   <application android:label="Валерия и котик Лео" android:icon="@drawable/icon" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
     <activity android:name=".GameActivity" android:screenOrientation="sensorLandscape" android:exported="true">
