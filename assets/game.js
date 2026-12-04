@@ -7,7 +7,33 @@ let scene = 'room', t = 0, last = 0, muted = false, audio;
 let girl, destination, walkAction, facing, ball, shelf, leo, phase, level, camera, catcher, direction, effect;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 let walkTravel = 0, runTravel = 0, carryTravel = 0, carryFace = 1;
-const platforms = [235, 505, 740, 470, 210, 435, 700, 450];
+// Center, width and cumulative height above the first shelf.
+const platforms = [
+  [235,216,0], [491,198,96], [747,178,214], [509,210,318], [225,186,443],
+  [459,204,541], [726,172,657], [476,196,765], [232,210,886]
+];
+const floorLine=485, pillowY=498;
+let highWater, musicStep, beatLeft;
+const phrase=[72,76,79,0,77,76,74,71,72,0,67,69,71,74,72,0];
+function pace(){return 1+.34*highWater/goal;}
+function playNote(freq,end,duration,volume,type){
+  if(!audio || muted || audio.state!=='running')return;
+  const now=audio.currentTime, osc=audio.createOscillator(), g=audio.createGain();
+  osc.type=type;osc.frequency.setValueAtTime(freq,now);
+  osc.frequency.exponentialRampToValueAtTime(end,now+duration);
+  g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(volume,now+.018);
+  g.gain.exponentialRampToValueAtTime(.0001,now+duration);
+  osc.connect(g);g.connect(audio.destination);osc.start(now);osc.stop(now+duration);
+}
+function jumpSound(){playNote(225,820,.23,.085,'sine');}
+function music(dt){
+  beatLeft-=dt;
+  if(beatLeft>0)return;
+  const duration=.32/pace(), note=phrase[musicStep%phrase.length];
+  if(note){const hz=440*2**((note-69)/12);playNote(hz,hz,duration*.9,.032,'sine');}
+  if(musicStep%4===0){const bass=[131,98,110,98][Math.floor(musicStep/4)%4];playNote(bass,bass,.42,.023,'triangle');}
+  musicStep++;beatLeft+=duration;
+}
 const finalPic=document.querySelector('#finalPic'), choices=document.querySelector('#choices');
 const goal=8;
 let remaining, started, elapsedEnding, foundMouse;
@@ -18,7 +44,7 @@ function clearEnding(){
 function finishRound(won){
   foundMouse=won;phase='ending';elapsedEnding=0;
   document.querySelector('header').hidden=true;hint.hidden=true;
-  finalPic.hidden=!won;purr();
+  finalPic.hidden=!won;choices.hidden=false;purr();
 }
 document.querySelector('#again').onclick=()=>{wake();enter('shelf');};
 document.querySelector('#leave').onclick=()=>resetRoom();
@@ -66,15 +92,15 @@ function purr(){
 function enter(next) {
   clearEnding();scene=next;home.hidden=false;runTravel=0;carryTravel=0;carryFace=1;
   if(next==='shelf'){
-    remaining=60;started=false;foundMouse=false;hint.textContent='На восьмой полке мышка! Коснись следующей полки';
-    level=0;camera=0;catcher=480;direction=1;phase='ready';shelf=platforms[0];leo={x:shelf,y:405,face:1};
+    highWater=0;beatLeft=0;musicStep=0;remaining=60;started=false;foundMouse=false;hint.textContent='На восьмой полке мышка! Коснись следующей полки';
+    level=0;camera=0;catcher=480;direction=1;phase='ready';shelf=shelfX(0);leo={x:shelf,y:405,face:1};
   }else{
     title.textContent='Клубок для Лео';hint.textContent='Коснись ковра, чтобы покатить клубок';
     ball={x:275,y:520,goalX:275,goalY:520,roll:0};leo={x:590,y:515,face:-1};phase='rest';effect=0;
   }
 }
-function shelfX(n){return platforms[n%platforms.length];}
-function shelfY(n){return 405-n*113+camera;}
+function shelfX(n){return platforms[n][0];}
+function shelfY(n){return 405-platforms[n][2]+camera;}
 function input(x,y){
   wake();
   if(scene==='room'){
@@ -85,9 +111,14 @@ function input(x,y){
     if(destination.x!==girl.x)facing=Math.sign(destination.x-girl.x);
   }else if(scene==='shelf' && phase==='ready'){
     started=true;phase='crouch';leo.start=leo.x;leo.end=clamp(x,32,928);leo.face=Math.sign(leo.end-leo.x)||1;
-    leo.age=0;leo.base=shelfY(level);tone(360,.12);
+    leo.age=0;
+    const above=level+1;
+    const onNext=Math.abs(x-shelfX(above))<=platforms[above][1]/2;
+    const onCurrent=Math.abs(x-shelfX(level))<=platforms[level][1]/2;
+    leo.target=onCurrent && (!onNext || Math.abs(y-shelfY(level))<Math.abs(y-shelfY(above)))?level:above;
+    leo.base=platforms[level][2];
   }else if(scene==='shelf' && phase==='hug' && Math.abs(x-catcher)<105 && y>405){
-    phase='bounce';effect=0;leo.start=catcher;hint.textContent='Прыгай дальше!';
+    phase='bounce';effect=0;leo.start=leo.x;camera=Math.min(camera,platforms[level][2]);jumpSound();hint.textContent='Прыгай дальше!';
   }else if(scene==='yarn'){
     ball.goalX=clamp(x,80,885);ball.goalY=clamp(y,460,555);phase='chase';effect=0;
   }
@@ -120,57 +151,88 @@ function update(dt,elapsed=dt){
     }else effect=Math.max(0,effect-dt);
     return;
   }
-  if(phase==='ending'){
-    elapsedEnding+=elapsed;
-    if(elapsedEnding>=5) choices.hidden=false;
+  updateShelves(dt,elapsed);
+}
+function trackCatcher(target,dt){
+  const step=(target-catcher)*Math.min(1,dt*10);
+  carryTravel+=Math.abs(step);catcher+=step;
+}
+function pillowX(){return catcher+carryFace*24;}
+function startFall(){
+  phase='fall';leo.v=110;hint.textContent='Лера, лови!';
+}
+function updateShelves(dt,elapsed){
+  if(phase==='ending'){elapsedEnding+=elapsed;return;}
+  music(dt);
+  if(phase==='retrieve'){
+    // Walk to the toy so that it enters Leo's mouth at its actual shelf position.
+    const target=shelfX(goal)+42;
+    const dx=target-leo.x;
+    if(Math.abs(dx)>2)leo.face=Math.sign(dx);
+    leo.x+=Math.sign(dx)*Math.min(Math.abs(dx),155*dt);
+    if(Math.abs(leo.x-target)<1){phase='prize';effect=0;leo.face=1;}
     return;
   }
-  if(started) remaining=Math.max(0,remaining-elapsed);
+  if(phase==='prize'){
+    effect+=dt;
+    if(effect>=.55){
+      phase='return';leo.start=leo.x;leo.base=leo.y;leo.end=pillowX();
+      leo.face=Math.sign(leo.end-leo.start)||1;effect=0;jumpSound();
+    }
+    return;
+  }
+  if(phase==='return'){
+    effect=Math.min(1,effect+dt/.98);
+    leo.x=leo.start+(leo.end-leo.start)*effect;
+    leo.y=leo.base+(pillowY-leo.base)*effect-105*Math.sin(Math.PI*effect);
+    if(effect===1)finishRound(true);
+    return;
+  }
+  if(started)remaining=Math.max(0,remaining-elapsed);
   title.textContent='Полки '+level+' / '+goal+'   ·   '+Math.ceil(remaining)+' с';
   if(remaining===0 && !['jump','crouch','fall'].includes(phase)){finishRound(false);return;}
+  if(phase==='hug'){
+    effect+=dt;hint.textContent='Коснись подушки — и снова вверх!';return;
+  }
   if(phase==='bounce'){
-    effect=Math.min(1,effect+dt/.6);
+    effect=Math.min(1,effect+dt/.62);
     leo.x=leo.start+(shelfX(level)-leo.start)*effect;
-    leo.y=511+(shelfY(level)-511)*effect-85*Math.sin(Math.PI*effect);
-    if(effect===1) phase='ready';
+    leo.y=pillowY+(shelfY(level)-pillowY)*effect-90*Math.sin(Math.PI*effect);
+    if(effect===1)phase='ready';
     return;
   }
   if(phase==='fall'){
-    const step=(leo.x-catcher)*Math.min(1,dt*12);
-    if(Math.abs(step)>.25) carryFace=Math.sign(step);
-    carryTravel+=Math.abs(step);catcher+=step;
-    leo.v+=850*dt;leo.y+=leo.v*dt;
-    if(leo.y>=511){catcher=leo.x;phase='hug';effect=0;purr();hint.textContent='Мур-мур…';}
+    trackCatcher(leo.x-carryFace*24,dt);leo.v+=850*dt;leo.y+=leo.v*dt;
+    if(leo.y>=pillowY){
+      catcher=leo.x-carryFace*24;leo.y=pillowY;phase='hug';effect=0;purr();
+    }
     return;
   }
-  if(phase==='hug'){
-    effect+=dt;
-    hint.textContent='Коснись подушки — и снова вверх!';
-    return;
+  if(started){
+    // Continuous descent; keep the next shelf in view even for a fast climber.
+    camera+=(19*pace()+Math.max(0,306-shelfY(level))*3)*dt;
   }
   carryFace=direction;carryTravel+=160*dt;catcher+=direction*160*dt;
-  if(catcher>885 || catcher<75){catcher=clamp(catcher,75,885);direction*=-1;}
-  if(phase==='crouch'){
+  if(catcher>865 || catcher<95){catcher=clamp(catcher,95,865);direction*=-1;}
+  if(phase==='ready'||phase==='crouch'){
+    leo.y=shelfY(level);
+    if(leo.y>=floorLine){startFall();return;}
+    if(phase==='ready')return;
     leo.age+=dt;
-    if(leo.age>=.13){phase='jump';leo.age=0;}
+    if(leo.age>=.12){phase='jump';leo.age=0;jumpSound();}
     return;
   }
-  if(phase==='scroll'){
-    leo.age+=dt;
-    camera=Math.min(level*113,camera+300*dt);leo.y=shelfY(level);
-    if(camera===level*113)phase='ready';
-  }
   if(phase==='jump'){
-    const endTime=.72;
-    leo.age=Math.min(endTime,leo.age+dt);
-    const u=leo.age/endTime;
+    const u=Math.min(1,(leo.age+=dt)/.72);
+    const rise=platforms[leo.target][2]-leo.base;
     leo.x=leo.start+(leo.end-leo.start)*u;
-    leo.y=leo.base-113*u-122*4*u*(1-u);
-    if(u===1){
-      if(Math.abs(leo.x-shelfX(level+1))<=106){
-        level++;if(level===goal){finishRound(true);return;}phase='scroll';leo.age=0;title.textContent='Книжные полки · '+level;tone(460+level%8*40,.16);
-      }else{phase='fall';leo.v=160;hint.textContent='Лера, лови!';}
-    }
+    leo.y=405+camera-leo.base-rise*u-(rise?105:68)*4*u*(1-u);
+    if(u<1)return;
+    const dest=leo.target;
+    if(shelfY(dest)>=floorLine || Math.abs(leo.x-shelfX(dest))>platforms[dest][1]/2){startFall();return;}
+    level=dest;highWater=Math.max(highWater,level);
+    phase=level===goal?'retrieve':'ready';
+    if(level===goal)hint.textContent='Лео нашёл мышку!';
   }
 }
 function sprite(id,x,feet,height,face=1,angle=0){
@@ -182,6 +244,7 @@ function sprite(id,x,feet,height,face=1,angle=0){
 const sheets = {
   walk: {name:'walk-cycle', cols:4, rows:2},
   carry: {name:'carry-cycle', cols:4, rows:1},
+  catcher: {name:'catcher',cols:3,rows:1},
   cat: {name:'leo-motion', cols:3, rows:3}
 };
 function pose(sheet, index, x, feet, height, face=1) {
@@ -237,13 +300,14 @@ function shelfDraw(){
   ctx.fillStyle=ctx.createPattern(art.paper,'repeat');ctx.fillRect(0,0,W,H);
   ctx.fillStyle='#ffdfad8c';ctx.fillRect(0,0,W,H);
   for(const x of [0,926]){ctx.fillStyle='#9a5834';ctx.fillRect(x,0,34,H);ctx.fillStyle='#d39857';ctx.fillRect(x+5,0,8,H);}
-  for(let n=Math.max(0,level-1);n<=Math.min(goal,level+4);n++){
+  for(let n=Math.max(0,level-1);n<=goal;n++){
     const x=shelfX(n),y=shelfY(n);
-    if(y< -45 || y>460) continue;
-    ctx.fillStyle='#925c3c35';ctx.fillRect(x-108,y+9,216,16);
-    ctx.drawImage(art.wood,x-108,y,216,18);
-    ctx.drawImage(art.books,x-99,y-35,45,35);
-    if(n===goal)sprite('mouse',x+50,y,26);
+    if(y< -45 || y>=floorLine) continue;
+    const width=platforms[n][1], left=x-width/2;
+    ctx.fillStyle='#925c3c35';ctx.fillRect(left,y+9,width,16);
+    ctx.drawImage(art.wood,left,y,width,18);
+    ctx.drawImage(art.books,left+9,y-35,45,35);
+    if(n===goal && !['prize','return'].includes(phase))sprite('mouse',x+61,y,24);
     if(n===level+1 && phase==='ready')marker(x,y-39,'↓');
   }
   ctx.drawImage(art.room,0,785,1536,239,0,529,960,111);
@@ -254,7 +318,16 @@ function shelfDraw(){
     hearts(catcher,491,effect);return;
   }
   const carrySteps=[0,1,2,1];
-  pose('carry',carrySteps[Math.floor(carryTravel/19)%4],catcher,601,185,carryFace);
+  pose('catcher',carrySteps[Math.floor(carryTravel/19)%4],catcher,601,185,carryFace);
+  if(phase==='return'){
+    pose('cat',8,leo.x,leo.y,80,leo.face);
+    sprite('mouse',leo.x+leo.face*44,leo.y-15,18,leo.face);
+    return;
+  }
+  if(phase==='retrieve'){pose('cat',Math.floor(t*12)%6,leo.x,leo.y,80,leo.face);return;}
+  if(phase==='prize'){
+    sprite('sit',leo.x,leo.y,69,leo.face);sprite('mouse',leo.x+leo.face*21,leo.y-43,18,leo.face);return;
+  }
   if(phase==='jump'){
     const index=leo.age<.18?7:leo.age<.42?2:8;
     pose('cat',index,leo.x,leo.y,80,leo.face);
@@ -269,7 +342,7 @@ function frame(ms){
   if(scene==='shelf')shelfDraw();else roomDraw();
   requestAnimationFrame(frame);
 }
-Promise.all(['room','paper','wood','books','hug','sit','walk-cycle','carry-cycle','leo-motion','mouse','finale'].map(name=>new Promise((resolve,reject)=>{
+Promise.all(['room','paper','wood','books','hug','sit','walk-cycle','carry-cycle','leo-motion','catcher','mouse','finale'].map(name=>new Promise((resolve,reject)=>{
   const im=new Image();im.onload=()=>{art[name]=im;resolve();};im.onerror=reject;im.src='art/'+name+'.webp';
 }))).then(()=>{finalPic.src=art.finale.src;resetRoom();requestAnimationFrame(frame);}).catch(()=>{hint.textContent='Не удалось открыть картинки. Открой игру заново.';});
 document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden)window.quiet();});
